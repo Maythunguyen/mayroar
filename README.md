@@ -1,134 +1,159 @@
 # MayRoar
 
-An AI strength training coach, built mainly for women who lift.
+An AI strength training coach, built primarily for women who lift.
 
-This repository holds everything: the food database pipeline now, and the
-mobile app and backend later. AGENTS.md explains how the repo works and
-the rules we follow. docs/adr explains why big decisions were made.
+MayRoar starts with nutrition tracking: food search, barcode scanning,
+meal logging, photo estimates, and personalised calorie and macro targets.
 
-## First time setup
+The longer-term goal is to connect nutrition, training and recovery
+patterns to help people understand their progress.
 
-You need three tools. On a Mac with Homebrew:
-
-    brew install uv
-    brew install supabase/tap/supabase
-
-and git, which Macs usually already have. uv installs the right Python
-version by itself, so you do not need to install Python separately.
-
-Then, from this folder:
-
-    make setup
-    make test
-
-If the tests pass, your setup works.
-
-## Connect to Supabase (once)
-
-    supabase login
-    supabase init
-    supabase link --project-ref <your project ref>
-    make db-push
-
-"supabase init" adds a config file and keeps the existing migrations.
-If it asks about VS Code or Deno settings, answer no. Your project ref is
-the random code in your Supabase dashboard address. "make db-push"
-creates the reference schema and the food_search view.
-
-Then copy .env.example to .env and fill in DATABASE_URL.
-
-## Build the food database
-
-Put the original files in pipelines/food_reference/data/raw, one folder
-per source, without renaming them:
-
-    data/raw/fsanz_afcd/        AFCD "Nutrient profiles" and "Food Details" .xlsx
-    data/raw/usda_foundation/   USDA Foundation Foods JSON (unzipped)
-    data/raw/usda_sr_legacy/    USDA SR Legacy JSON (unzipped)
-
-Then:
-
-    make foods
-
-The first time you add new source files, the pipeline stops and asks you
-to run "make foods-lock". That records each file's fingerprint in
-sources.lock.json. Commit that file, so everyone builds from the same data.
-
-Clean files, a list of any data problems (validation_issues.csv) and a
-build record land in pipelines/food_reference/data/clean.
-
-## Data sources and licences
-
-USDA FoodData Central is public domain (CC0). The Australian Food
-Composition Database is licensed by FSANZ under terms based on CC BY-SA
-3.0 Australia: credit FSANZ, and share the food data under the same
-licence. Full attribution text is stored in reference.food_sources.
-
-## Mobile app and API setup
-
-The app has two parts that run together:
+## Repository structure
 
 | Location | Purpose |
 | --- | --- |
-| apps/mayroar-mobile | React Native frontend using Expo |
-| services/api | Python backend using FastAPI |
+| `apps/mayroar-mobile` | React Native app using Expo and TypeScript |
+| `services/api` | Python API using FastAPI |
+| `pipelines/food_reference` | Food data processing and loading |
+| `supabase` | Database configuration and migrations |
+| `docs/adr` | Records of important technical decisions |
+| `AGENTS.md` | Project conventions and development guidelines |
 
-The frontend calls the Python API. The API connects to Supabase and,
-for photo analysis, OpenAI.
+The app calls the Python API. The API connects to Supabase and uses
+OpenAI for photo analysis.
 
-The existing `make setup` and `make test` commands only cover the
-food pipeline. Install and test the API and mobile app separately.
+## Prerequisites
 
-### 1. Install Node.js
+Install:
 
-The mobile app requires Node.js 22.13.0 or newer.
-Use the version pinned by the repository if one is provided.
+- Git.
+- Node.js and npm, using the repository's pinned version when available.
+- uv for Python dependency management.
+- Supabase CLI for database migrations.
 
-Check your installed versions:
-
-```bash
-node --version
-npm --version
-```
-
-If Node.js is not installed, install an LTS version from:
-https://nodejs.org/
-
-You also need uv for the Python backend:
+On macOS with Homebrew:
 
 ```bash
 brew install uv
+brew install supabase/tap/supabase
 ```
 
-Xcode and Android Studio are not required for browser development.
-
-### 2. Check the Supabase setup
-
-Link the repository to your Supabase project using the earlier
-instructions, then inspect the migrations from the repository root:
+Check your tools:
 
 ```bash
+git --version
+node --version
+npm --version
+uv --version
+supabase --version
+```
+
+Check `apps/mayroar-mobile/package.json` for the supported Node.js version.
+
+uv can install the required Python version automatically.
+
+Xcode and Android Studio are not required for browser development or
+testing supported features through Expo Go on a physical phone.
+
+## 1. Connect to Supabase
+
+Run these commands from the repository root:
+
+```bash
+supabase login
+supabase link --project-ref YOUR_PROJECT_REF
 supabase migration list
 ```
 
-Apply any pending project migrations:
+Your project reference is available in the Supabase dashboard.
+
+Only run the following if `supabase/config.toml` does not already exist:
+
+```bash
+supabase init
+```
+
+Before applying migrations, confirm that the linked project is the
+database you intend to change.
 
 ```bash
 make db-push
 ```
 
-This changes the linked remote database. Check that you have linked
-the intended project before running it.
+Migrations create the database structures, including food search,
+diary tables, access policies and database functions.
 
-The app requires the food-search view, account diary tables,
-row-level security policies and diary RPC functions from the
-committed migrations.
+They do not automatically populate the food catalogue. If your shared
+development database already contains food records, you can skip
+rebuilding the food database.
 
-Migrations create database structures. Food search also needs food
-records loaded by the pipeline. If the shared database is already
-populated, you do not need to rebuild it for every developer.
+## 2. Set up the food pipeline
 
-### 3. Configure the Python API
+From the repository root:
+
+```bash
+make setup
+make test
+```
+
+These commands install and test the food pipeline. The API and mobile
+app have separate setup and test commands below.
+
+Copy the pipeline's example environment configuration to `.env` in
+the location expected by the pipeline, then set `DATABASE_URL`.
+
+Do not commit database credentials.
+
+### Add source files
+
+Place the original downloaded files in these folders:
+
+| Folder | Files |
+| --- | --- |
+| `pipelines/food_reference/data/raw/fsanz_afcd` | AFCD nutrient profiles and food details spreadsheets |
+| `pipelines/food_reference/data/raw/usda_foundation` | Unzipped USDA Foundation Foods JSON |
+| `pipelines/food_reference/data/raw/usda_sr_legacy` | Unzipped USDA SR Legacy JSON |
+
+Keep the original filenames.
+
+For the configured Open Food Facts download workflow:
+
+```bash
+make foods-fetch
+```
+
+When adding or changing source files, review them and record their
+fingerprints:
+
+```bash
+make foods-lock
+```
+
+Commit the resulting `sources.lock.json` changes so other developers
+can use the same source versions.
+
+Build and load the food catalogue:
+
+```bash
+make foods
+```
+
+This runs both transformation and database loading.
+
+To run either step separately:
+
+```bash
+make foods-transform
+make foods-load
+```
+
+Clean files, validation issues and build records are written to:
+
+```text
+pipelines/food_reference/data/clean
+```
+
+## 3. Set up the Python API
 
 From the repository root:
 
@@ -143,25 +168,27 @@ If `.env` does not already exist:
 cp .env.example .env
 ```
 
-Set these values in `services/api/.env`:
+Configure `services/api/.env`:
 
 ```dotenv
 SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
-OPENAI_API_KEY=YOUR_OPENAI_API_KEY
+
+OPENAI_API_KEY=
 OPENAI_MODEL=gpt-4.1-mini
+
 ALLOWED_ORIGINS=["http://localhost:8081","http://127.0.0.1:8081"]
 ```
 
-Use your project's Supabase URL and publishable key.
+Use the Supabase URL and publishable key for your project.
 
-The OpenAI key is only required for photo analysis. You can leave it
-empty while working on authentication, food search and diary logging.
+The OpenAI API key is required for photo analysis. It can remain empty
+when working on features that do not use OpenAI.
 
-Keep `.env` files out of Git. Never put the OpenAI key, database
-password or Supabase service-role key in the mobile app.
+Photo analysis also requires available OpenAI API billing and access
+to the configured model.
 
-### 4. Start the API — terminal 1
+### Start the API for browser development
 
 From `services/api`:
 
@@ -171,28 +198,33 @@ uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8787
 
 Keep this terminal running.
 
-Useful URLs:
-
 - Health check: http://127.0.0.1:8787/health
-- API documentation: http://127.0.0.1:8787/docs
+- Interactive API documentation: http://127.0.0.1:8787/docs
 
-The health endpoint should return:
+Expected health response:
 
 ```json
 {"status": "ok"}
 ```
 
-This confirms the API is running. It does not verify the database
-connection or OpenAI configuration.
+This confirms the API process is running. It does not confirm that
+Supabase or OpenAI requests work.
 
-### 5. Configure the mobile app — terminal 2
+## 4. Set up the frontend
 
 Open another terminal at the repository root:
 
 ```bash
 cd apps/mayroar-mobile
-npm install
+npm ci
 ```
+
+Use `npm ci` when the repository contains an up-to-date
+`package-lock.json`.
+
+If there is no lockfile, use `npm install` and commit the generated
+lockfile. Do not routinely delete the lockfile to resolve dependency
+conflicts.
 
 Create or update `apps/mayroar-mobile/.env`:
 
@@ -200,18 +232,28 @@ Create or update `apps/mayroar-mobile/.env`:
 EXPO_PUBLIC_API_URL=http://127.0.0.1:8787
 ```
 
-Variables starting with `EXPO_PUBLIC_` are visible to app users.
-Only put public configuration here.
+If the frontend's authentication implementation also reads Supabase
+configuration, retain these public settings:
 
-The frontend and backend have separate `.env` files. The pipeline's
-`DATABASE_URL` does not replace either of them.
+```dotenv
+EXPO_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+```
 
-### 6. Start the app in the browser
+All `EXPO_PUBLIC_` values are visible in the built app.
+
+Never put an OpenAI key, database password, Supabase secret key or
+service-role key in frontend configuration.
+
+The frontend, API and food pipeline have separate environment settings.
+The pipeline's `DATABASE_URL` does not replace the API configuration.
+
+### Start the browser app
 
 From `apps/mayroar-mobile`:
 
 ```bash
-npx expo start --web --port 8081
+npx expo start --web --port 8081 --clear
 ```
 
 Open:
@@ -220,36 +262,130 @@ http://localhost:8081
 
 Keep both terminals running:
 
-- Terminal 1 runs the Python API on port 8787.
-- Terminal 2 runs the Expo frontend on port 8081.
+| Terminal | Process |
+| --- | --- |
+| 1 | Python API on port 8787 |
+| 2 | Expo frontend on port 8081 |
 
-Edit React Native code in VS Code to see frontend changes through
-Fast Refresh. The API reloads when Python files change.
+Frontend changes appear through Fast Refresh. The development API
+reloads when Python files change.
 
-After changing environment variables, restart the relevant server.
+Restart the relevant server after changing environment variables.
 
-### 7. Check the main features
+## 5. Test on a physical phone
+
+Install Expo Go on your phone. The project SDK must be supported by
+the installed Expo Go version.
+
+### Option A: Use the local API
+
+Connect your phone and computer to the same Wi-Fi network.
+
+Start the API from `services/api`:
+
+```bash
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8787
+```
+
+Find your computer's local IP address in its network settings.
+
+Set the frontend API URL to that address. For example:
+
+```dotenv
+EXPO_PUBLIC_API_URL=http://192.168.1.157:8787
+```
+
+Replace the example address with your computer's current address.
+
+On a phone, `127.0.0.1` means the phone itself. Do not use it to reach
+the API running on your computer.
+
+`0.0.0.0` is the server's listening address, not the address to put
+in the frontend.
+
+From `apps/mayroar-mobile`:
+
+```bash
+npx expo start --go --clear
+```
+
+Scan the QR code with your iPhone camera and open it in Expo Go.
+
+Keep both the API and Expo terminals running.
+
+### Option B: Use the deployed API
+
+Set:
+
+```dotenv
+EXPO_PUBLIC_API_URL=https://mayroar-api.onrender.com
+```
+
+Then start Expo:
+
+```bash
+npx expo start --go --clear
+```
+
+You do not need the local Python server when using the deployed API.
+The local Expo development server still needs to remain running.
+
+Test camera permissions, photo selection and barcode scanning on a
+real device. Browser testing does not confirm native behaviour.
+
+## 6. Check the main flows
 
 1. Create an account.
-2. Confirm your email if email confirmation is enabled in Supabase.
+2. Confirm your email if Supabase email confirmation is enabled.
 3. Sign in.
 4. Search for a food.
 5. Add it to Breakfast, Lunch, Dinner or Snacks.
-6. Refresh and check that the entry remains.
-7. Edit or delete an entry.
-8. Upload a food photo and review the nutrition estimate before saving.
+6. Reload the app and confirm that the entry remains.
+7. Edit and delete an entry.
+8. Enter manual nutrition targets and save them.
+9. Complete the target questionnaire, choose a goal and calculate.
+10. Review and confirm the calculated targets.
+11. Check that the diary displays the saved targets.
+12. Upload a food photo, review the estimate and save it.
+13. On a phone, scan a product barcode.
 
-Photo analysis requires a valid OpenAI API key and available API billing.
+A calculation preview is not the same as applying targets. Check
+that the confirmation step updates the targets used by the diary.
 
-### 8. Run checks
+Nutrition estimates should remain editable and clearly identified
+as estimates.
 
-Backend, from `services/api`:
+## 7. Run checks
+
+### Food pipeline
+
+From the repository root:
+
+```bash
+make lint
+make test
+```
+
+Database integration tests require a separate test database:
+
+```bash
+make test-db
+```
+
+Configure `TEST_DATABASE_URL` for a disposable test database before
+running database tests.
+
+### Python API
+
+From `services/api`:
 
 ```bash
 uv run pytest -q
 ```
 
-Frontend, from `apps/mayroar-mobile`:
+### Frontend
+
+From `apps/mayroar-mobile`:
 
 ```bash
 npm run typecheck
@@ -257,36 +393,208 @@ npm run lint
 npm test
 ```
 
-Food pipeline, from the repository root:
+Check Expo dependency compatibility:
 
 ```bash
-make test
+npx expo install --check
+npx expo-doctor
 ```
 
-Backend tests use mocked external services. Also check the main
-features against your development Supabase project.
+Automated checks do not replace testing the main flows against your
+development Supabase project.
 
-### Troubleshooting
+## 8. Deploy the API to Render
 
-**uv says “The current directory must exist”**
+Create a Render Web Service connected to this repository.
 
-The terminal may still point to a folder that was replaced.
-Run `cd ~`, then navigate back into the existing `services/api` folder.
+Use these settings:
 
-**Food search returns no results**
+| Setting | Value |
+| --- | --- |
+| Runtime | Python |
+| Root directory | `services/api` |
+| Build command | `uv sync --locked --no-dev` |
+| Start command | `.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
+| Health check path | `/health` |
 
-Check that the API is running, the food-search migration is applied,
-and the database contains food records.
+Commit `pyproject.toml` and `uv.lock` before deploying. Use a Render
+Python version compatible with the project's Python requirement.
 
-**The browser cannot reach the API**
+`uv lock` updates dependency resolution; it is not the deployment
+installation command.
 
-Check `EXPO_PUBLIC_API_URL`, confirm the API is running on port 8787,
-and ensure `ALLOWED_ORIGINS` includes the exact frontend origin.
+Do not use `--reload` in production.
 
-If Expo starts on another port, update the allowed origin or restart
-Expo on port 8081.
+### Configure Render environment variables
 
-**Expo shows stale code or configuration**
+Add these in the Render dashboard:
+
+```dotenv
+SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+OPENAI_API_KEY=YOUR_OPENAI_API_KEY
+OPENAI_MODEL=gpt-4.1-mini
+ALLOWED_ORIGINS=["https://YOUR_WEB_APP_DOMAIN"]
+```
+
+Replace the placeholders with your actual settings.
+
+Use the exact frontend origin in `ALLOWED_ORIGINS`, including
+`https://` and without a trailing slash. Additional approved origins
+can be included in the JSON array.
+
+Store production secrets in Render's environment settings.
+Do not commit a production `.env` file.
+
+Apply required database migrations before testing features that
+depend on them.
+
+After deployment, check:
+
+https://mayroar-api.onrender.com/health
+
+Expected response:
+
+```json
+{"status": "ok"}
+```
+
+Then test an authenticated request and food search to verify the
+database connection.
+
+## 9. Deploy the web demo with Expo Hosting
+
+This publishes a browser version for people to try through a link.
+It does not publish an iOS app to the App Store.
+
+From the repository root:
+
+```bash
+cd apps/mayroar-mobile
+npx eas-cli@latest login
+```
+
+If the app is not yet linked to an EAS project:
+
+```bash
+npx eas-cli@latest init
+```
+
+Choose the intended Expo account or team.
+
+Set the production API address before exporting:
+
+```dotenv
+EXPO_PUBLIC_API_URL=https://mayroar-api.onrender.com
+```
+
+Check the app configuration's `expo.web.output`. For a browser app
+using the separate Python backend, `single` is a suitable SPA output
+unless the project intentionally uses static rendering.
+
+Merge this setting into the existing Expo configuration; do not
+replace the rest of the configuration:
+
+```json
+{
+  "expo": {
+    "web": {
+      "output": "single"
+    }
+  }
+}
+```
+
+Export and deploy:
+
+```bash
+npx expo export --platform web
+npx eas-cli@latest deploy --prod
+```
+
+Follow the prompts and keep the production URL returned by EAS.
+
+### Connect the deployed frontend and API
+
+1. Add the exact production frontend origin to Render's
+   `ALLOWED_ORIGINS`.
+2. Apply the environment change and redeploy the API if needed.
+3. Configure Supabase authentication redirect URLs if your login,
+   email-confirmation or password-reset flow uses redirects.
+4. Open the production frontend and test signup, login, food search,
+   diary logging and target saving.
+
+Frontend environment values are included during export. Changing
+a local `.env` file does not change an already deployed app.
+
+### Publish subsequent frontend changes
+
+Run again:
+
+```bash
+npx expo export --platform web
+npx eas-cli@latest deploy --prod
+```
+
+The production URL will point to the new deployment.
+
+## Troubleshooting
+
+### uv says “The current directory must exist”
+
+Your terminal may still be inside a folder that was moved or replaced.
+
+Run:
+
+```bash
+cd ~
+```
+
+Then navigate back to the existing repository and `services/api`.
+
+### The browser cannot reach the API
+
+Check:
+
+- The API is running.
+- `EXPO_PUBLIC_API_URL` points to the correct server.
+- `ALLOWED_ORIGINS` includes the browser's exact frontend origin.
+- Expo is using the port you expected.
+
+If Expo switches from port 8081 to 8082, update the allowed origin
+or restart Expo on port 8081.
+
+### The phone cannot reach the local API
+
+Check:
+
+- The phone and computer are on the same reachable network.
+- The API is listening on `0.0.0.0`.
+- The frontend uses the computer's current LAN IP.
+- The computer's firewall allows the connection.
+
+Try opening `http://YOUR_COMPUTER_IP:8787/health` in the phone's browser.
+
+### Food search returns no results
+
+Check that:
+
+- The Supabase project is active.
+- Required migrations have been applied.
+- Food records have been loaded.
+- The API is connected to the intended database.
+
+### An API request returns 404
+
+Check the request URL, HTTP method and response body.
+
+For example, `/target_calculation` and `/target-calculation` are
+different paths.
+
+A 404 can also come from application logic when a requested record
+does not exist. Read the response message before changing routes.
+
+### Expo shows stale configuration
 
 Stop Expo and restart it:
 
@@ -294,23 +602,69 @@ Stop Expo and restart it:
 npx expo start --web --port 8081 --clear
 ```
 
-Running backend service to test on Expo go - mobile version
+For Expo Go:
 
 ```bash
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8787
+npx expo start --go --clear
 ```
 
-**A request fails**
+For a deployed web app, export and deploy again.
 
-Check both the browser's Network panel and the API terminal.
-The response body usually explains more than the HTTP status alone.
+### Expo reports incompatible packages
 
-### Physical-phone testing
+Run:
 
-These instructions run the app in a browser on your computer.
+```bash
+npx expo install --check
+npx expo-doctor
+```
 
-On a phone, `127.0.0.1` points to the phone itself. Physical-device
-testing needs a reachable API address and separate network setup.
+To align supported package versions with the installed Expo SDK:
 
-Native camera and barcode-scanning behaviour must also be tested on
-a device; browser testing does not confirm native functionality.
+```bash
+npx expo install --fix
+```
+
+Review dependency changes before committing. Avoid using
+`--force` or `--legacy-peer-deps` as a routine fix.
+
+### A request fails
+
+Check the browser's Network panel or device logs, then the API logs.
+
+Record the method, path, status and response message.
+Do not share access tokens, passwords or API keys in screenshots
+or logs.
+
+## Data sources and attribution
+
+The food pipeline uses configured sources such as:
+
+- USDA FoodData Central.
+- Australian Food Composition Database from FSANZ.
+- Open Food Facts for packaged products and barcode data.
+
+Check the licence and attribution requirements for each downloaded
+release before distributing the data.
+
+Keep source attribution in `reference.food_sources` and preserve
+the source and source food ID when logging foods.
+
+Distinguish lab-analysed records, nutrition-label records, manually
+entered foods and AI estimates. Missing nutrient values must not
+silently become zero.
+
+## Privacy and configuration
+
+- Keep `.env` files and credentials out of Git.
+- Commit example environment files containing placeholders only.
+- Keep privileged credentials on the backend.
+- Enforce account ownership and database access policies.
+- Avoid logging health details, photos or authentication tokens.
+- Support deletion of account-associated data.
+
+## Deployment references
+
+- [Render: deploy FastAPI](https://render.com/docs/deploy-fastapi)
+- [Expo Hosting setup](https://docs.expo.dev/eas/hosting/get-started/)
+- [Expo production deployments](https://docs.expo.dev/eas/hosting/deployments-and-aliases/)
