@@ -32,7 +32,8 @@
       "expo-font"
     ],
     "web": {
-      "bundler": "metro"
+      "bundler": "metro",
+      "output": "single"
     },
     "extra": {
       "router": {},
